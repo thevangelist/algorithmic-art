@@ -21,17 +21,15 @@
   #chips i { flex: 1; height: var(--space-2); border-radius: 2px }
   main { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; padding: var(--space-4) }
   canvas { max-width: 100%; max-height: 100% }
-  #settingsBtn { display: none }
   main { position: relative }
   main.busy::before { content: ''; position: absolute; top: 0; left: 0; width: 30%; height: 2px; background: var(--brand-500); animation: slide 1.2s ease-in-out infinite alternate }
   @keyframes slide { to { left: 70% } }
   @media (prefers-reduced-motion: reduce) { main.busy::before { animation: none; width: 100%; opacity: .5 } }
   @media (max-width: 700px) {
     body { flex-direction: column-reverse; height: 100dvh }
-    aside { width: auto; flex: none; max-height: 60dvh; border-right: 0; border-top: 1px solid var(--border) }
-    aside:not(.open) #controls { display: none }
+    aside { width: auto; flex: none; height: 50dvh; border-right: 0; border-top: 1px solid var(--border) }
+    #actions { grid-template-columns: 1fr 1fr 1fr }
     main { flex: 1; min-height: 0; padding: var(--space-3) }
-    #settingsBtn { display: block }
     button, select { min-height: 44px }
   }
 </style>
@@ -43,7 +41,6 @@
     <button id="restyleBtn" title="New settings on the same seed: same colours and layout (R)">Restyle</button>
     <button id="seedBtn" title="Same settings, new seed (space)">New seed</button>
     <button id="saveBtn">Save PNG</button>
-    <button id="settingsBtn" aria-expanded="false" aria-controls="controls">Settings</button>
   </div>
   <div id="meta"></div>
   <div id="chips"></div>
@@ -575,7 +572,6 @@ oneBtn.onclick = () => {
   el.value = Array.isArray(a) ? a[Math.random() * a.length | 0] : a + Math.round(Math.random() * (b - a) / step) * step;
   el.dispatchEvent(new Event('input', { bubbles: true })); meta.textContent += ` · ${label} ${el.value}`;
 };
-settingsBtn.onclick = () => settingsBtn.setAttribute('aria-expanded', document.querySelector('aside').classList.toggle('open'));
 seedBtn.onclick = () => { seed = dice(); render() };
 // Saving writes exactly what is on screen; the Megapixels control sets how large that is
 saveBtn.onclick = () => cv.toBlob(blob => {
