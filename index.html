@@ -1,30 +1,49 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painting generator</title>
 <link rel="stylesheet" href="variables.css">
 <style>
-  body { margin: 0; height: 100vh; display: flex; background: var(--background); color: var(--foreground); font: 13px var(--font-family-sans) }
-  aside { width: 280px; flex: none; overflow-y: auto; padding: var(--space-4); background: var(--surface); border-right: 1px solid var(--border) }
-  h2 { margin: var(--space-5) 0 var(--space-2); font: 600 11px var(--font-family-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary) }
-  label { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1); margin-bottom: var(--space-3) }
-  label output { font-family: var(--font-family-mono); color: var(--text-secondary) }
-  input[type=range], select { grid-column: 1 / -1; accent-color: var(--brand-500) }
-  select, button { padding: var(--space-2) var(--space-3); font: inherit; color: var(--text-primary); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm) }
+  body { margin: 0; height: 100vh; display: flex; background: var(--background); color: var(--text-secondary); font: 11px/1.3 var(--font-family-sans) }
+  aside { width: 216px; flex: none; overflow-y: auto; padding: var(--space-3); background: var(--surface); border-right: 1px solid var(--border); scrollbar-width: thin }
+  h2 { margin: var(--space-4) 0 var(--space-1); font: 600 9px var(--font-family-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-tertiary) }
+  label { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-2); margin-bottom: var(--space-1) }
+  label output { font: 10px var(--font-family-mono); color: var(--foreground) }
+  input[type=range] { grid-column: 1 / -1; height: 12px; margin: 0; accent-color: var(--brand-500) }
+  select { grid-column: 1 / -1 }
+  select, button { padding: var(--space-1) var(--space-2); font: inherit; color: var(--foreground); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm) }
   button { cursor: pointer }
   button:hover { border-color: var(--border-hover) }
-  button.primary { background: var(--primary); border-color: var(--primary) }
-  #actions { display: flex; flex-wrap: wrap; gap: var(--space-2) }
-  #meta { margin-top: var(--space-3); font-family: var(--font-family-mono); color: var(--text-tertiary) }
-  #chips { display: flex; gap: var(--space-1); margin-top: var(--space-2) }
-  #chips i { flex: 1; height: var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--border) }
-  main { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; padding: var(--space-6) }
+  button.primary { background: var(--primary); border-color: var(--primary); color: var(--text-primary) }
+  #actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1) }
+  #meta { margin-top: var(--space-2); font: 10px var(--font-family-mono); color: var(--text-tertiary) }
+  #chips { display: flex; gap: 2px; margin-top: var(--space-1) }
+  #chips i { flex: 1; height: var(--space-2); border-radius: 2px }
+  main { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; padding: var(--space-4) }
   canvas { max-width: 100%; max-height: 100% }
+  #settingsBtn { display: none }
+  main { position: relative }
+  main.busy::before { content: ''; position: absolute; top: 0; left: 0; width: 30%; height: 2px; background: var(--brand-500); animation: slide 1.2s ease-in-out infinite alternate }
+  @keyframes slide { to { left: 70% } }
+  @media (prefers-reduced-motion: reduce) { main.busy::before { animation: none; width: 100%; opacity: .5 } }
+  @media (max-width: 700px) {
+    body { flex-direction: column-reverse; height: 100dvh }
+    aside { width: auto; flex: none; max-height: 60dvh; border-right: 0; border-top: 1px solid var(--border) }
+    aside:not(.open) #controls { display: none }
+    main { flex: 1; min-height: 0; padding: var(--space-3) }
+    #settingsBtn { display: block }
+    button, select { min-height: 44px }
+  }
 </style>
 <aside>
   <div id="actions">
-    <button class="primary" id="varyBtn">Vary all (V)</button>
-    <button id="seedBtn">New seed (space)</button>
+    <button class="primary" id="varyBtn" title="New seed and new settings (V)">Vary all</button>
+    <button id="oneBtn" title="Change one setting, keep the seed (O)">Vary one</button>
+    <button id="nudgeBtn" title="Move every setting a little, keep the seed (N)">Nudge</button>
+    <button id="restyleBtn" title="New settings on the same seed: same colours and layout (R)">Restyle</button>
+    <button id="seedBtn" title="Same settings, new seed (space)">New seed</button>
     <button id="saveBtn">Save PNG</button>
+    <button id="settingsBtn" aria-expanded="false" aria-controls="controls">Settings</button>
   </div>
   <div id="meta"></div>
   <div id="chips"></div>
@@ -36,12 +55,17 @@
 const SHOW = { aspect: v => (2 ** v).toFixed(2) };
 // [key, label, min, max, step] or [key, label, options]; a single string starts a group
 const CONTROLS = [
-  ['Canvas'], ['aspect', 'Aspect ratio w / h', -1.3, 2.7, .05], ['margin', 'Edge margin', .04, .25, .01],
+  ['Canvas'], ['aspect', 'Aspect ratio w / h', -1.3, 2.7, .05], ['megapixels', 'Megapixels', ['2', '6', '12', '24']], ['edgeFade', 'Fade towards edges', 0, 1, .05], ['margin', 'Edge margin', .04, .25, .01],
   ['Composition'], ['direction', 'Flow direction °', 0, 180, 1], ['turbulence', 'Turbulence', 0, 2.5, .05], ['clustering', 'Masses and rests', 0, 1, .05],
+  ['haze', 'Faint background', 0, 1, .05], ['depth', 'Depth between layers', 0, 1, .05], ['veils', 'Intermediate layers', 0, 3, 1],
   ['Colour'], ['colorAmount', 'Amount', 0, 1.5, .05], ['hues', 'Hues', 1, 7, 1], ['accent', 'Odd accent colour', ['off', 'on']], ['dabSize', 'Dab size', .4, 2, .05], ['dabLength', 'Dab length', .3, 1.6, .05],
-  ['Tools'], ['tools', 'Tools in the kit', 1, 4, 1], ['paintLoad', 'Paint load', .2, 1, .05], ['wetness', 'Dry – wet', 0, 1, .05],
-  ['Line'], ['scripts', 'Scales', 1, 3, 1], ['weight', 'Weight', 6, 70, 1], ['contrast', 'Thick–thin contrast', 0, 1, .05],
+  ['Tools'], ['tools', 'Tools in the kit', 1, 7, 1], ['paintLoad', 'Paint load', .2, 1, .05], ['wetness', 'Dry – wet', 0, 1, .05],
+  ['Line'], ['hand', 'Writing', ['free', 'columns']], ['scripts', 'Scales', 1, 3, 1], ['weight', 'Weight', 2, 160, 1], ['contrast', 'Thick–thin contrast', 0, 1, .05],
   ['speed', 'Speed', 0, 1, .05], ['tension', 'Tension', 0, 1, .05], ['lineDensity', 'Density', .03, .3, .01],
+  ['Variations'], ['twoTone', 'Two-colour brush', 0, 1, .05], ['groups', 'Groups', 0, 6, 1],
+  ['crescendo', 'Crescendo', 0, 1, .05], ['ghosts', 'Ghost layers', 1, 3, 1], ['cover', 'Paint over crowded areas', 0, 1, .05],
+  ['scratch', 'Scraped lines', 0, 1, .05], ['wash', 'Washed off', 0, 1, .05], ['runs', 'Runs', 0, 1, .05], ['drying', 'Drying direction °', 0, 360, 5],
+  ['tremor', 'Tremor', 0, 1, .05], ['tremorDir', 'Tremor direction °', 0, 180, 5],
 ];
 // Hue library sampled from the paintings: [colour, roles (u = underpainting, b = body, l = light)]
 const HUES = { red: ['#c9301c', 'b'], vermilion: ['#f0481c', 'b'], coral: ['#ee5a3e', 'b'], orange: ['#e8861e', 'ub'], yellow: ['#f3d83a', 'bl'],
@@ -57,24 +81,32 @@ const GROUNDS = [['#ecefe3', '#14110f', 'red orange yellow ochre sage'], ['#f0dc
   ['#d9e8a8', '#573214', 'lime green orange terracotta'], ['#262d27', '#f6f4ee', 'vermilion olive silver yellow']];
 const ODD = ['#0f4a58', '#d8161a', '#24163a', '#4e9a2c', '#f3d83a', '#ee5a3e'];
 // Tools and the layers (roles) they are used in; the brush is always in the kit
-const TOOLS = { brush: 'ubl', roller: 'ub', paper: 'b', wad: 'ul' };
+const TOOLS = { brush: 'ubl', roller: 'ub', paper: 'b', wad: 'ul', tube: 'bl', knife: 'ub', press: 'ub' };
+// Vary all keeps to the basic formula three times out of four: these stay at rest unless the dice say otherwise
+// How a hue joins its partner: beside it, along its seam, on top of it, at its ends like a joint, or in the hollow
+// or on the bulge of its bend. One way per hue, through the whole painting
+const JOINTS = ['beside', 'beside', 'seam', 'top', 'ends', 'hollow', 'bulge'];
+const RARE = { groups: 0, crescendo: 0, ghosts: 1, twoTone: 0, hand: 'free', accent: 'off', scratch: 0, wash: 0, runs: 0, tremor: 0, veils: 0, cover: 0 };
 // Colour layers from large to small: [roles, width, length, coverage, alpha]
 const LAYERS = [['u', [50, 110], [160, 420], .9, .5], ['b', [20, 55], [100, 340], 1, .88],
                 ['l', [10, 32], [60, 200], .35, .75], ['bl', [4, 11], [40, 140], .07, .9]];
+// Elements a hand can be built from, as [turn from the baseline, bend along the segment, relative length]
+const PRIMS = { dot: [[0, 0, .08]], arc: [[.3, 1.6, 1]], zig: [[1.1, 0, 1], [-1.1, 0, 1]], loop: [[0, 5.5, .9]], line: [[0, 0, 1.3]], hook: [[0, 0, 1], [2.4, 0, .35]] };
+// Brush strokes of a pseudo-character inside a unit cell: across, down, left sweep, right sweep, dot, down with a hook
+const STROKES = [[[0, .3], [1, .22]], [[.5, 0], [.5, 1]], [[.7, .1], [.45, .6], [0, 1]], [[.3, .2], [.6, .6], [1, .95]], [[.4, .4], [.55, .55]], [[.6, 0], [.6, .85], [.35, .7]]];
 const PROFILES = [t => Math.min(1, .4 + t * 5) * Math.min(1, (1 - t) * 3) ** .5, t => Math.sin(Math.PI * t) ** .6,
                   t => Math.min(1, .5 + t * 10) * (1 - t) ** .8];
 
-const ctx = cv.getContext('2d', { willReadFrequently: true }), params = new URLSearchParams(location.search), fast = params.has('fast');
+const ctx = cv.getContext('2d', { willReadFrequently: true }), relief = document.createElement('canvas'), squint = document.createElement('canvas'), params = new URLSearchParams(location.search), fast = params.has('fast');
 const mulberry = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const lerp = (a, b, t) => a + (b - a) * t;
 const pickOf = (r, list) => list[r() * list.length | 0];
 
+// Vary all rolls every control across its full range, except the rare variations
 function varied(seed) {
-  const r = mulberry(seed ^ 0x51ed27), u = (a, b) => lerp(a, b, r());
-  return { aspect: u(-1.2, 1.4), margin: u(.06, .16), direction: pickOf(r, [0, 90, u(0, 180)]), turbulence: u(.3, 2.2), clustering: u(.3, 1),
-    colorAmount: r() < .2 ? 0 : u(.6, 1.3), hues: 1 + r() * 5 | 0, accent: r() < .25 ? 'on' : 'off', tools: 1 + r() * 4 | 0, paintLoad: u(.4, .95), wetness: r(), dabSize: u(.6, 1.6), dabLength: u(.4, 1.3),
-    scripts: 1 + r() * 3 | 0, weight: u(10, 60), contrast: r(), speed: r(), tension: r(), lineDensity: u(.06, .22) };
+  const r = mulberry(seed ^ 0x51ed27);
+  return Object.fromEntries(CONTROLS.filter(c => c[1]).map(([key, , a, b, step]) => [key, key in RARE && r() < .75 ? RARE[key] : Array.isArray(a) ? pickOf(r, a) : Math.round(lerp(a, b, r()) / step) * step]));
 }
 
 // Coherent scheme: an anchor hue plus hues that pair with it directly (then with those), on a ground that suits the anchor
@@ -98,22 +130,30 @@ function* paint(cfg, seed) {
     const i = Math.floor(x), j = Math.floor(y), s = t => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j);
     return (h2(i, j) * (1 - a) + h2(i + 1, j) * a) * (1 - b) + (h2(i, j + 1) * (1 - a) + h2(i + 1, j + 1) * a) * b;
   };
-  const { ground, ink, odd, cols } = palette(rp, cfg.hues), kit = ['brush', ...['roller', 'paper', 'wad'].sort(() => rp() - .5)].slice(0, cfg.tools), nibAngle = lerp(.4, 1.2, rp());
+  const { ground, ink, odd, cols } = palette(rp, cfg.hues), kit = ['brush', ...['roller', 'paper', 'wad', 'tube', 'knife', 'press'].sort(() => rp() - .5)].slice(0, cfg.tools), nibAngle = lerp(.4, 1.2, rp());
   chips.innerHTML = [ground, ...cols.map(c => c.hex), ink, ...(cfg.accent === 'on' ? [odd] : [])].map(c => `<i style="background:${c}"></i>`).join('');
 
   // Each hue keeps one form language through the whole painting (tool, size, shape, how the brush is held, paint load)
   // and one magnet: an earlier hue it is always laid beside
-  for (const c of cols) Object.assign(c, { magnet: c.near.filter(j => j < c.i).slice(0, 1),
-    tool: rp() < .5 ? 'brush' : pickOf(rp, kit.filter(t => [...c.roles].some(ch => TOOLS[t].includes(ch)))),
-    size: lerp(.6, 1.5, rp()), length: lerp(.5, 1.5, rp()), unit: rp(), prof: pickOf(rp, PROFILES), hold: rp() < .3 ? rp() * Math.PI : null,
-    side: lerp(1, .35, rp() ** 2), load: rp() * .5 - .25, wet: Math.min(1, Math.max(0, cfg.wetness + rp() * .7 - .35)),
-    stop: rp() < .4, hook: rp() < .35 ? (rp() < .5 ? 1 : -1) * lerp(.8, 2, rp()) : 0 });
-  const ar = 2 ** cfg.aspect, H = cv.height = Math.round(Math.sqrt(1.8e6 / ar)), W = cv.width = Math.round(H * ar);
+  const tremor = () => rp() < .4 && { wl: lerp(5, 90, rp() ** 2), dir: (cfg.tremorDir + (rp() < .5 ? 0 : rp() * 180)) * Math.PI / 180, amp: lerp(.3, 1.4, rp()), lift: rp() < .35 };
+  for (const c of cols) {
+    // Tempo: a fast hue makes long, thin, dry strokes that end in a point; a slow one short, fat, loaded ones that stop
+    const tempo = rp();
+    Object.assign(c, { magnet: c.near.filter(j => j < c.i).slice(0, 1), tempo, marks: [], joint: pickOf(rp, JOINTS),
+      tool: rp() < .5 ? 'brush' : pickOf(rp, kit.filter(t => [...c.roles].some(ch => TOOLS[t].includes(ch)))),
+      size: lerp(1.4, .7, tempo), length: lerp(.5, 1.6, tempo), unit: rp(), prof: PROFILES[tempo > .5 ? 2 : rp() * 2 | 0], hold: rp() < .3 ? rp() * Math.PI : null,
+      side: lerp(1, .45, tempo), load: lerp(.2, -.25, tempo), wet: Math.min(1, Math.max(0, cfg.wetness + rp() * .7 - .35)),
+      tremble: tremor(), stop: tempo < .4, hook: rp() < .35 ? (rp() < .5 ? 1 : -1) * lerp(.8, 2, rp()) : 0 });
+  }
+  const ar = 2 ** cfg.aspect, H = cv.height = Math.round(Math.sqrt(cfg.megapixels * 1e6 / ar)), W = cv.width = Math.round(H * ar);
   const S = Math.min(Math.sqrt(W * H), 1.6 * Math.min(W, H)) / 1000, f = 1 / (300 * S), cs = 22 * S, st = 3 * S, dir = cfg.direction * Math.PI / 180;
   ctx.fillStyle = ground; ctx.fillRect(0, 0, W, H); const groundRgb = hex(ground);
+  // Relief: a second canvas records how thick the paint lies, bristle by bristle; it is lit at the end
+  const hx = Object.assign(relief, { width: W, height: H }).getContext('2d', { willReadFrequently: true });
+  const thick = (path, h, stroke) => { const g = 255 * Math.min(1, h) | 0; hx.globalAlpha = .9; hx[stroke ? 'strokeStyle' : 'fillStyle'] = `rgb(${g},${g},${g})`; stroke ? hx.stroke(path) : hx.fill(path) };
 
   // Coarse grid = squinting: gi = hue in the cell, gc = coverage of the current layer, ga = coverage of all writing
-  const gw = Math.ceil(W / cs), gh = Math.ceil(H / cs), gi = new Int8Array(gw * gh).fill(-1), ga = new Float32Array(gw * gh); let gc;
+  const gw = Math.ceil(W / cs), gh = Math.ceil(H / cs), gi = new Int8Array(gw * gh).fill(-1), ga = new Float32Array(gw * gh); let gc = new Float32Array(gw * gh);
   const clamp = (v, n) => Math.max(0, Math.min(n - 1, v / cs | 0));
   const cell = (x, y) => clamp(y, gh) * gw + clamp(x, gw);
   const qsum = cols.reduce((s, c) => s + c.q, 0);
@@ -121,33 +161,60 @@ function* paint(cfg, seed) {
   const ang = (x, y, o = 0) => dir + cfg.turbulence * ((noise(x * f + o, y * f) - .5) * 4 + (noise(x * f * 3 + o, y * f * 3 + 9) - .5) * 1.2);
   // The edges are sacred: distance into the painted area, negative inside the ragged empty border
   const M = cfg.margin * Math.min(W, H), inner = (W - 2 * M) * (H - 2 * M);
+  const along = (x, y) => W >= H ? x / W : y / H;
+  // Groups: the painting can gather into a few masses of any shape, whatever the format. They may overlap; of many
+  // layouts the one whose weight sits closest to the middle, with the masses spread apart, is kept
+  const layout = () => Array.from({ length: cfg.groups }, () => {
+    const a = .65 * inner * lerp(.5, 1.5, rp()) / cfg.groups / Math.PI, e = lerp(.45, 2.2, rp());
+    return { x: lerp(M, W - M, rp()), y: lerp(M, H - M, rp()), rx: Math.sqrt(a * e), ry: Math.sqrt(a / e), t: rp() * Math.PI };
+  });
+  const imbalance = g => {
+    const A = g.reduce((s, b) => s + b.rx * b.ry, 0), cx = g.reduce((s, b) => s + b.x * b.rx * b.ry, 0) / A, cy = g.reduce((s, b) => s + b.y * b.rx * b.ry, 0) / A;
+    let apart = 1e9; for (const a of g) for (const b of g) if (a !== b) apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y));
+    return Math.hypot(cx - W / 2, cy - H / 2) * 3 - (g.length > 1 ? apart : 0);
+  };
+  const groups = cfg.groups ? Array.from({ length: 40 }, layout).reduce((a, b) => imbalance(b) < imbalance(a) ? b : a) : [];
+  const painted = groups.length ? Math.min(inner, groups.reduce((s, b) => s + Math.PI * b.rx * b.ry, 0)) : inner;
+  const inGroup = (x, y) => groups.length ? Math.max(...groups.map(b => {
+    const dx = x - b.x, dy = y - b.y, c = Math.cos(b.t), s = Math.sin(b.t);
+    return (1 - Math.hypot((dx * c + dy * s) / b.rx, (dy * c - dx * s) / b.ry)) * Math.min(b.rx, b.ry);
+  })) + (noise(x * f * 2 + 70, y * f * 2) - .5) * 60 * S : 1e9;
   const edge = (x, y) => Math.min(x, y, W - x, H - y) - M * (.55 + .9 * noise(x * f * 2 + 3, y * f * 2 + 7));
+  // Groups decide where marks start; a stroke may run past them, only the margin stops it
+  const field = (x, y) => Math.min(edge(x, y), inGroup(x, y));
 
   const flow = (x, y, len, w, straight, hook = 0) => {
     const pts = [], flip = R() < .5 ? Math.PI : 0, dev = (R() + R() + R() - 1.5) * .6, drift = (R() - .5) * .008 / S;
     for (let d = 0; d < len && edge(x, y) > w / 2; d += st) { const a = (straight && pts.length ? pts[0][2] : ang(x, y) + flip + dev + drift * d) + hook * Math.max(0, d / len - .75) * 4; pts.push([x, y, a]); x += Math.cos(a) * st; y += Math.sin(a) * st }
     return pts;
   };
-  // Asemic glyph: a turtle follows the baseline (flow field) and picks, per segment, the turn that leads
-  // towards the emptiest direction or a hue the line likes
+  // Tremor: a deliberate, learned tremble of the hand. A hue or hand either has it or not, and then keeps its own
+  // scale, its own fixed angle and irregular rhythm; some lift the brush between the beats
+  const shake = (pts, w, t) => {
+    if (!t || !cfg.tremor) return pts;
+    const amp = cfg.tremor * t.amp * Math.min(Math.max(w * .7, t.wl * S * .35), 40 * S), ph = R() * 9; let u = ph;
+    return pts.map(([x, y, d, v], i) => {
+      u += st / (t.wl * S) * (.5 + noise(i * .03, ph)) * 2 * Math.PI;
+      const k = Math.sin(u) * amp * (.3 + 1.4 * noise(i * .02 + 5, ph));
+      return [x + Math.cos(t.dir) * k, y + Math.sin(t.dir) * k, d, t.lift && v != null && Math.cos(u) > .3 ? v * 4 + 3 : v];
+    });
+  };
+  // A zigzag is a short abstract unit, seldom a long run.
+  // Asemic glyph: every hand has one motif (a short sequence of arcs, zigzags, loops, lines or hooks) and writes
+  // only that, along the baseline given by the flow field, mirrored and slightly varied each time
   const glyph = (x, y, L, o) => {
-    const flip = R() < .5 ? Math.PI : 0; let c = [[x, y]], sg = R() < .5 ? 1 : -1;
-    for (let s = 0, n = rnd(...L.n) | 0; s < n; s++) {
-      const base = ang(x, y, o) + flip, l = rnd(...L.seg) * S; let best, bs = 1e9;
-      for (let k = 0; k < 4; k++) {
-        const sgn = R() < L.alt ? -sg : sg, h = base + sgn * pickOf(R, L.turns) * rnd(.85, 1.15);
-        const ex = x + Math.cos(h) * l, ey = y + Math.sin(h) * l, ci = cell(ex, ey);
-        const sc = gc[ci] * L.avoid + ga[ci] * L.fill - (L.near.includes(gi[ci]) ? 1 : 0) + R() * .5 + (edge(ex, ey) < L.w ? 5 : 0);
-        if (sc < bs) { bs = sc; best = [h, sgn] }
-      }
-      let h = best[0]; sg = best[1];
-      const bend = R() < L.curl ? rnd(-1, 1) * L.arc : 0, m = Math.max(2, Math.abs(bend) / .35 | 0);
-      h -= bend / 2;
-      for (let i = 0; i < m; i++) { h += bend / m; x += Math.cos(h) * l / m + rnd(-1, 1) * L.wobble; y += Math.sin(h) * l / m + rnd(-1, 1) * L.wobble; c.push([x, y]) }
+    const flip = R() < .5 ? Math.PI : 0, mirror = R() < .5 ? 1 : -1, c = [[x, y]];
+    for (let r = 0; r < L.reps; r++) for (const m of L.motif) {
+      const l = rnd(...L.seg) * S * m.len, bend = mirror * m.bend * rnd(.85, 1.15), k = Math.max(2, Math.abs(bend) / .35 | 0);
+      let h = ang(x, y, o) + flip + mirror * m.turn * rnd(.9, 1.1) - bend / 2;
+      for (let i = 0; i < k; i++) { h += bend / k; x += Math.cos(h) * l / k + rnd(-1, 1) * L.wobble; y += Math.sin(h) * l / k + rnd(-1, 1) * L.wobble; c.push([x, y]) }
     }
-    // The hand: a damped spring pulls the pen through the control points, so it overshoots or cuts corners,
-    // speeds up on straights and slows into turns. Tension = stiffness, speed = how early it leaves for the next point
-    const raw = []; let px = x = c[0][0], py = y = c[0][1], vx = 0, vy = 0;
+    return shake(hand(c, L), L.w, L.tremble);
+  };
+  // The hand: a damped spring pulls the pen through the control points, so it overshoots or cuts corners,
+  // speeds up on straights and slows into turns. Tension = stiffness, speed = how early it leaves for the next point
+  const hand = (c, L) => {
+    const raw = []; let px = c[0][0], py = c[0][1], vx = 0, vy = 0;
     for (let i = 1; i < c.length; i++) for (let t = 0; t < 200; t++) {
       vx += (c[i][0] - px) * L.stiff - vx * L.damp; vy += (c[i][1] - py) * L.stiff - vy * L.damp; px += vx; py += vy;
       raw.push([px, py, Math.atan2(vy, vx), Math.hypot(vx, vy)]);
@@ -158,7 +225,7 @@ function* paint(cfg, seed) {
       const a = raw[i], b = raw[i + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]); let s = carry;
       for (; s < d; s += st) {
         const p = [lerp(a[0], b[0], s / d), lerp(a[1], b[1], s / d), b[2], lerp(a[3], b[3], s / d) / vmax];
-        if (edge(p[0], p[1]) < L.w / 2) return pts; pts.push(p);
+        if (!L.free && edge(p[0], p[1]) < L.w / 2) return pts; pts.push(p);
       }
       carry = s - d;
     }
@@ -167,9 +234,16 @@ function* paint(cfg, seed) {
 
   // Ribbon: a stroke is a set of parallel bristle strips whose boundaries wander. Each carries paint (load) that
   // drains along the stroke, so it streaks, and each drags along the colour it passes over (wet-in-wet smear)
-  const under = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? null : ctx.getImageData(x, y, 1, 1).data;
-  const ribbon = (pts, w, cross, rgb, { alpha = 1, amin = .6, load = .7, cap = 900, jit = 14, rag = 0, wet = 0, smear = .1 }) => {
-    const L = pts.length, C = pts.map((p, i) => cross(p, i / (L - 1), i)), n = Math.max(2, Math.min(16, w / (3 * S) | 0)), ph = R() * 100;
+  // What lies under a stroke is read from a small copy of the painting, refreshed every few strokes
+  const lw = Math.ceil(W / 6), lh = Math.ceil(H / 6), lox = Object.assign(squint, { width: lw, height: lh }).getContext('2d', { willReadFrequently: true });
+  let seen, stale = 9;
+  const under = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    if (stale > 6) { lox.drawImage(ctx.canvas, 0, 0, lw, lh); seen = lox.getImageData(0, 0, lw, lh).data; stale = 0 }
+    const i = ((y / 6 | 0) * lw + (x / 6 | 0)) * 4; return [seen[i], seen[i + 1], seen[i + 2]];
+  };
+  const ribbon = (pts, w, cross, rgb, { alpha = 1, amin = .6, load = .7, cap = 900, jit = 7, rag = 0, wet = 0, smear = .1, rgb2, strips, ridge }) => {
+    const L = pts.length, C = pts.map((p, i) => cross(p, i / (L - 1), i)), n = strips || Math.max(3, Math.min(40, w / (1.6 * S) | 0)), ph = R() * 100, body = rnd(.45, 1);
     const cuts = Array.from({ length: n + 1 }, (_, b) => (b + (b % n ? rnd(-.35, .35) : 0)) / n - .5);
     const at = (b, i) => cuts[b] + (noise(i * .07 + ph, b * 3.7) - .5) * (b % n ? .9 / n : .1);
     // Wet paint: a faint bleed beyond the stroke and pigment pooled along its edges
@@ -178,29 +252,32 @@ function* paint(cfg, seed) {
       ctx.fillStyle = `rgb(${rgb})`; ctx.globalAlpha = .14 * wet; outline(.62); ctx.fill();
       ctx.strokeStyle = `rgb(${rgb.map(v => v * .8 | 0)})`; ctx.lineWidth = 1.2 * S; ctx.globalAlpha = .22 * wet; outline(.5); ctx.stroke();
     }
+    stale++;
     for (let b = 0; b < n; b++) {
-      const j = rnd(-jit, jit), a0 = alpha * rnd(amin, 1) * lerp(.75, 1, load) * lerp(1, .4, wet), own = load + rnd(-.15, .15), over = lerp(.2, .9, wet) / n;
+      const j = rnd(-jit, jit), a0 = alpha * rnd(amin, 1) * lerp(.75, 1, load) * lerp(1, .4, wet), own = load + rnd(-.15, .15), over = lerp(.2, .9, wet) / n, hgt = body * rnd(.88, 1) * lerp(.5, 1, load) * (1 - .8 * wet), shift = rnd(-.3, .3);
       let run = [], gap = 0, carry = rgb;
       const flush = keep => {
         if (run.length > 1) {
           const m = run[run.length >> 1], u = under(pts[m][0] + C[m][0] * at(b, m), pts[m][1] + C[m][1] * at(b, m));
           if (u) carry = carry.map((v, k) => lerp(v, u[k], .35));
-          ctx.fillStyle = `rgb(${rgb.map((v, k) => lerp(v, carry[k], smear) + j | 0)})`; ctx.globalAlpha = a0 * rnd(.85, 1);
-          ctx.beginPath();
-          for (const i of run) ctx.lineTo(pts[i][0] + C[i][0] * at(b, i), pts[i][1] + C[i][1] * at(b, i));
-          for (const i of run.slice().reverse()) ctx.lineTo(pts[i][0] + C[i][0] * (at(b + 1, i) + over), pts[i][1] + C[i][1] * (at(b + 1, i) + over));
-          ctx.fill();
+          const base = rgb2 ? rgb.map((v, k) => lerp(v, rgb2[k], Math.min(1, Math.max(0, m / L * 1.4 - .2 + shift)))) : rgb;
+          ctx.fillStyle = `rgb(${base.map((v, k) => lerp(v, carry[k], smear) + j | 0)})`; ctx.globalAlpha = a0 * rnd(.85, 1);
+          const path = new Path2D();
+          for (const i of run) path.lineTo(pts[i][0] + C[i][0] * at(b, i), pts[i][1] + C[i][1] * at(b, i));
+          for (const i of run.slice().reverse()) path.lineTo(pts[i][0] + C[i][0] * (at(b + 1, i) + over), pts[i][1] + C[i][1] * (at(b + 1, i) + over));
+          ctx.fill(path); thick(path, hgt);
         }
         run = keep ? [run.at(-1)] : [];
       };
       for (let i = R() * .1 * rag * L | 0; i < L; i++) {
         if (gap > 0) { gap--; flush(); continue }
         const left = Math.max(.12, own - i * st / (cap * S));
-        if (R() < (.003 + .2 * (1 - Math.min(1, left)) ** 3) * (1.4 - 1.3 * wet)) gap = rnd(2, 10) | 0;
+        if (R() < .25 * (1 - Math.min(1, left)) ** 3 * (1.4 - 1.3 * wet)) gap = rnd(6, 30) | 0;
         run.push(i); if (run.length > 10) flush(true);
       }
       flush();
     }
+    if (ridge) { const path = new Path2D(); for (const k of [-.5, .5]) pts.forEach(([x, y], i) => path[i ? 'lineTo' : 'moveTo'](x + C[i][0] * k, y + C[i][1] * k)); hx.lineWidth = 2.5 * S; thick(path, 1, true) }
     ctx.globalAlpha = 1;
   };
   // The brush head has inertia: its orientation trails the direction of travel, so it twists and narrows in turns
@@ -208,12 +285,38 @@ function* paint(cfg, seed) {
   // Torn paper pressed on: one crisp, flat, irregular patch
   const paper = (pts, w, rgb, alpha) => {
     const [cx, cy, a] = pts[pts.length >> 1], hl = pts.length * st / 2, n = 7 + R() * 5 | 0;
-    ctx.fillStyle = `rgb(${rgb.map(v => v + rnd(-10, 10) | 0)})`; ctx.globalAlpha = alpha; ctx.beginPath();
+    ctx.fillStyle = `rgb(${rgb.map(v => v + rnd(-10, 10) | 0)})`; ctx.globalAlpha = alpha; const path = new Path2D();
     for (let i = 0; i < n; i++) {
       const t = (i + rnd(-.3, .3)) / n * 2 * Math.PI, u = Math.cos(t) * hl * rnd(.7, 1.05), v = Math.sin(t) * w * rnd(.4, .7);
-      ctx.lineTo(cx + u * Math.cos(a) - v * Math.sin(a), cy + u * Math.sin(a) + v * Math.cos(a));
+      path.lineTo(cx + u * Math.cos(a) - v * Math.sin(a), cy + u * Math.sin(a) + v * Math.cos(a));
     }
-    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fill(path); thick(path, .3); ctx.globalAlpha = 1; return path;
+  };
+  // Runs: wet paint creeps in the direction the canvas is left to dry
+  const drip = (pts, rgb, wet) => {
+    const [x, y] = pickOf(R, pts), a = cfg.drying * Math.PI / 180, path = new Path2D(); let l = rnd(30, 260) * S * wet;
+    while (l > 5 && edge(x + Math.cos(a) * l, y + Math.sin(a) * l) < 0) l *= .7;
+    path.moveTo(x, y); path.lineTo(x + Math.cos(a) * l + rnd(-3, 3) * S, y + Math.sin(a) * l + rnd(-3, 3) * S);
+    ctx.strokeStyle = `rgb(${rgb})`; ctx.globalAlpha = .7; ctx.lineWidth = hx.lineWidth = rnd(1.5, 3.5) * S; ctx.lineCap = hx.lineCap = 'round';
+    ctx.stroke(path); thick(path, .5, true); ctx.globalAlpha = 1;
+  };
+  // Washing off: paint is rinsed back towards the ground, thin paint first while thick paint holds; in patches or as a veil
+  const washOff = (k, patchy) => {
+    const snap = patchy && Object.assign(document.createElement('canvas'), { width: W, height: H }); if (snap) snap.getContext('2d').drawImage(ctx.canvas, 0, 0);
+    const img = ctx.getImageData(0, 0, W, H), d = img.data, h = hx.getImageData(0, 0, W, H).data;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+      const a = k * (patchy ? Math.min(1, Math.max(0, noise(x * f * .8 + 90, y * f * .8) * 3 - 1)) : 1) * (1 - h[i] / 255 * .7);
+      for (let c = 0; c < 3; c++) d[i + c] += (groundRgb[c] - d[i + c]) * a;
+    }
+    ctx.putImageData(img, 0, 0);
+    // Rinsed paint runs the way the canvas drains: further the more paint there was and the longer it was sprayed
+    if (snap) {
+      const a = cfg.drying * Math.PI / 180, l = k * (.3 + cfg.paintLoad) * 260 * S;
+      ctx.save(); ctx.beginPath(); ctx.rect(M * .6, M * .6, W - M * 1.2, H - M * 1.2); ctx.clip(); ctx.globalAlpha = .02 + .05 * k;
+      for (let i = 1; i <= 14; i++) ctx.drawImage(snap, Math.cos(a) * l * i / 14, Math.sin(a) * l * i / 14);
+      ctx.restore(); snap.width = 0;
+    }
+    hx.globalAlpha = k * .6; hx.fillStyle = '#000'; hx.fillRect(0, 0, W, H);
   };
   // Wad: dabbed along the path, each dab a cloud of blots, fainter as the paint runs out
   const wad = (pts, w, rgb, alpha, load) => {
@@ -221,7 +324,7 @@ function* paint(cfg, seed) {
       for (let k = 0, n = 25 + 90 * l; k < n; k++) {
         const r = w * .6 * Math.sqrt(R()), t = R() * 2 * Math.PI, d = rnd(1, 4.5) * S * (R() < .1 ? 2.5 : 1);
         ctx.fillStyle = `rgb(${rgb.map(v => v + rnd(-14, 14) | 0)})`; ctx.globalAlpha = alpha * rnd(.3, 1) * l;
-        ctx.beginPath(); ctx.ellipse(pts[i][0] + Math.cos(t) * r, pts[i][1] + Math.sin(t) * r, d, d * rnd(.5, 1), R() * 3, 0, 7); ctx.fill();
+        const path = new Path2D(); path.ellipse(pts[i][0] + Math.cos(t) * r, pts[i][1] + Math.sin(t) * r, d, d * rnd(.5, 1), R() * 3, 0, 7); ctx.fill(path); thick(path, R() * l);
       }
     ctx.globalAlpha = 1;
   };
@@ -229,21 +332,24 @@ function* paint(cfg, seed) {
   // Pressure follows the hand: heavy where it is slow, light where it is fast, uneven throughout
   const write = (pts, L) => {
     const th = dir + nibAngle, k = L.contrast, w = L.w, thin = w < 9 * S, n = pts.length - 1;
-    const press = pts.map(([x, y, , v], i) => lerp(1.25, .5, v) * (.75 + .5 * noise(x * f * 5 + 31, y * f * 5))
+    const press = pts.map(([x, y, , v], i) => lerp(1.1, .65, v) * (.88 + .24 * noise(x * f * 1.5 + 31, y * f * 1.5))
       * Math.min(1, .35 + i / n * 10) * (L.flick ? Math.min(1, (1 - i / n) * 4) ** .6 : 1));
+    for (let pass = 0; pass < 8; pass++) for (let i = 1; i < n; i++) press[i] = (press[i - 1] + press[i] * 2 + press[i + 1]) / 4;
     ctx.strokeStyle = L.c; ctx.lineCap = ctx.lineJoin = 'round';
     if (L.marker) { ctx.lineWidth = w * .8; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.stroke(); return }
-    const ph = lagged(pts, .25);
+    const ph = lagged(pts, .5);
     for (let i = 1; i <= n; i++) {
       ctx.lineWidth = Math.max(1.2 * S, w * press[i] * (thin ? 1 : .14));
-      ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+      const path = new Path2D(); path.moveTo(pts[i - 1][0], pts[i - 1][1]); path.lineTo(pts[i][0], pts[i][1]); ctx.stroke(path); hx.lineWidth = ctx.lineWidth; hx.lineCap = 'round'; thick(path, L.scratch ? 0 : .7, true);
     }
-    if (!thin) ribbon(pts, w, (p, t, i) => [lerp(-Math.sin(ph[i]), Math.cos(th), k) * w * press[i], lerp(Math.cos(ph[i]), Math.sin(th), k) * w * press[i]],
+    if (!thin) ribbon(pts, w, (p, t, i) => { const a = lerp(-Math.sin(ph[i]), Math.cos(th), k), b = lerp(Math.cos(ph[i]), Math.sin(th), k), m = w * press[i] * Math.max(1, .45 / Math.hypot(a, b)); return [a * m, b * m] },
       hex(L.c), { alpha: .97, amin: .88, load: L.load, cap: 2500, jit: 4 });
   };
-  // Every colour has to appear all over the painting: at least 7 marks, in at least 7 of the 9 zones of a 3 x 3 grid
+  // Every colour has to appear all over the painting: at least 7 marks, in at least 7 of the zones of a 3 x 3 grid
+  // that the painted area reaches
   const zones = {}, zoneOf = (x, y) => Math.min(2, Math.max(0, x / W * 3 | 0)) + 3 * Math.min(2, Math.max(0, y / H * 3 | 0));
-  const missing = idx => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(z => !zones[idx]?.has(z));
+  const reach = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(z => Array.from({ length: 40 }).some(() => field(rnd(z % 3, z % 3 + 1) * W / 3, rnd(z / 3 | 0, (z / 3 | 0) + 1) * H / 3) > 20 * S));
+  const missing = idx => reach.filter(z => !zones[idx]?.has(z)), short = idx => missing(idx).length > Math.max(0, reach.length - 7);
   const mark = (pts, w, idx) => {
     (zones[idx] ??= new Set()).add(zoneOf(...pts[pts.length >> 1]));
     for (const [x, y, a] of pts) for (const o of [-w / 2, 0, w / 2]) {
@@ -256,89 +362,196 @@ function* paint(cfg, seed) {
   const spot = (w, near = [], fill = 0, zone) => {
     let best, bs = 1e9; const zx = zone % 3, zy = zone / 3 | 0;
     for (let k = 0; k < 16 || !best && k < 500; k++) {
-      const x = zone == null ? rnd(0, W) : rnd(zx, zx + 1) * W / 3, y = zone == null ? rnd(0, H) : rnd(zy, zy + 1) * H / 3; if (edge(x, y) < w) continue;
-      const c = cell(x, y), s = gc[c] + ga[c] * fill + R() * .3 - (near.length && beside(x, y, near) ? 2 : 0) - (noise(x * f * .7 + 40, y * f * .7 + 60) - .5) * 3 * cfg.clustering;
+      const x = zone == null ? rnd(0, W) : rnd(zx, zx + 1) * W / 3, y = zone == null ? rnd(0, H) : rnd(zy, zy + 1) * H / 3; if (field(x, y) < w) continue;
+      const c = cell(x, y), s = gc[c] + ga[c] * fill + R() * .3 - (near.length && beside(x, y, near) ? 2 : 0) - (noise(x * f * .7 + 40, y * f * .7 + 60) - .5) * 3 * cfg.clustering - along(x, y) * 3 * cfg.crescendo;
       if (s < bs) { bs = s; best = [x, y] }
     }
-    return best || [W / 2, H / 2];
+    return best || [];
   };
 
-  const dab = (c, [roles, wr, lr, , al], zone) => {
-    const roller = c.tool === 'roller', w = rnd(...wr) * S * cfg.dabSize * c.size * (roller ? 2 : 1) * (R() < .12 ? 1.8 : R() < .3 ? .55 : 1), len = lerp(lr[0], lr[1], c.unit) * rnd(.9, 1.1) * (R() < .25 ? .5 : 1) * S * cfg.dabLength * c.length;
+  // Towards the edges marks get shorter and fainter, so the painting reads as one overall composition
+  const inward = (x, y) => 1 - cfg.edgeFade * (1 - Math.min(1, Math.max(0, edge(x, y)) / (.3 * Math.min(W, H))));
+  const joint = (c, w) => {
+    const marks = cols[c.magnet[0]]?.marks; if (c.joint === 'beside' || !marks?.length || R() < .25) return;
+    const { pts, w: pw } = pickOf(R, marks), n = pts.length - 1, turn = i => { const d = pts[Math.min(n, i + 4)][2] - pts[Math.max(0, i - 4)][2]; return Math.atan2(Math.sin(d), Math.cos(d)) };
+    let i = R() * n | 0, off = 0;
+    if (c.joint === 'ends') i = R() < .5 ? 0 : n;
+    if (c.joint === 'seam') off = (R() < .5 ? .5 : -.5) * pw;
+    if (c.joint === 'hollow' || c.joint === 'bulge') { for (let k = 0; k <= n; k++) if (Math.abs(turn(k)) > Math.abs(turn(i))) i = k; off = Math.sign(turn(i) || 1) * (c.joint === 'hollow' ? .6 : -.6) * pw }
+    const [px, py, a] = pts[i], x = px - Math.sin(a) * off, y = py + Math.cos(a) * off;
+    return edge(x, y) > w / 2 ? [x, y] : undefined;
+  };
+  const dab = (c, [roles, wr, lr, , al0], zone) => {
+    const thin = rgb => rgb.map((v, k) => lerp(v, groundRgb[k], c.wet * .35)), knife = c.tool === 'knife', flat = knife || c.tool === 'roller';
+    const w = rnd(...wr) * S * cfg.dabSize * c.size * (knife ? 1.3 : flat ? 2 : 1), len = lerp(lr[0], lr[1], c.unit) * rnd(.9, 1.1) * (R() < .25 ? .5 : 1) * S * cfg.dabLength * c.length * (knife ? .6 : 1);
     const load = Math.min(1, Math.max(.15, cfg.paintLoad + c.load + rnd(-.1, .1))) * (roles === 'l' ? .6 : 1);
-    const [x, y] = spot(w, c.magnet, 0, zone), pts = flow(x, y, len, w, roller, c.hook);
-    c.used += w * len; if (pts.length < 3) return w * len;
+    const [x, y] = !zone && joint(c, w) || spot(w, c.magnet, 0, zone), far = x == null ? 1 : inward(x, y), pts = x == null ? [] : shake(flow(x, y, len * lerp(.35, 1, far), w, flat, c.hook), w, c.tremble), partner = cols[c.magnet[0] ?? c.near[0]];
+    const al = al0 * lerp(.45, 1, far); c.used += w * len; if (pts.length < 3) return w * len;
     if (c.tool === 'paper') paper(pts, w, c.rgb, al);
     else if (c.tool === 'wad') wad(pts, w, c.rgb, al, load);
-    else {
-      const ph = lagged(pts, .2);
-      ribbon(pts, w, (p, t, i) => { const a = c.hold ?? ph[i], k = w * (roller ? 1 : c.side * c.prof(c.stop ? Math.min(t, .5) : t)) * (.8 + .4 * noise(p[0] * f * 6 + 50, p[1] * f * 6)); return [-Math.sin(a) * k, Math.cos(a) * k] },
-        c.rgb.map((v, k) => lerp(v, groundRgb[k], c.wet * .35)), { wet: c.wet, smear: lerp(.15, .55, c.wet), alpha: al, load, cap: roller ? 500 : 900, rag: roller ? .2 : 1 });
+    else if (c.tool === 'press') { ctx.save(); ctx.clip(paper(pts, w, c.rgb, al * .35)); wad(pts, w * 2.5, c.rgb, al, 1); ctx.restore() }
+    else if (c.tool === 'tube') {
+      const path = new Path2D(); for (const p of pts) path.lineTo(p[0], p[1]);
+      ctx.strokeStyle = `rgb(${c.rgb})`; ctx.lineWidth = hx.lineWidth = rnd(5, 9) * S; ctx.lineCap = ctx.lineJoin = hx.lineCap = 'round'; ctx.stroke(path); thick(path, 1, true);
+    } else {
+      // A brush is held flat or edge-on, and sometimes at a fixed angle whatever the direction of travel; a knife drags two colours flat
+      const ph = lagged(pts, .45);
+      ribbon(pts, w, (p, t, i) => { const a = c.hold ?? ph[i], k = w * (flat ? 1 : c.side * c.prof(c.stop ? Math.min(t, .5) : t)); return [-Math.sin(a) * k, Math.cos(a) * k] }, thin(c.rgb),
+        { rgb2: partner && (knife || R() < cfg.twoTone) ? thin(partner.rgb) : null, wet: c.wet, smear: lerp(.1, .8, c.wet), alpha: al, load: knife ? 1 : load,
+          cap: flat ? 500 : 900, rag: flat ? .2 : 1, strips: knife ? 4 : 0, ridge: knife });
+      if (R() < cfg.runs * c.wet) drip(pts, thin(c.rgb), c.wet);
     }
-    mark(pts, w, c.i); return w * len;
+    mark(pts, w, c.i); c.marks.push({ pts, w }); return w * len;
   };
-  for (const layer of LAYERS) {
-    gc = new Float32Array(gw * gh);
-    const match = cols.filter(c => [...layer[0]].some(ch => c.roles.includes(ch))), pool = match.length ? match : cols;
-    for (let area = 0; area < layer[3] * cfg.colorAmount * inner; yield) {
-      // The hue furthest below its share goes next, so the amounts stay in proportion
-      const tot = cols.reduce((s, c) => s + c.used, 1);
-      area += dab(pool.reduce((a, b) => b.used / tot - b.q / qsum + R() * .05 < a.used / tot - a.q / qsum ? b : a), layer);
+  // A faint toned ground: soft patches of the scheme's hues, and over them an underpainting, so the background has its own variation and the forms begin to emerge from it
+  for (let n = 30 * cfg.haze | 0; n-- > 0;) {
+    const x = rnd(0, W), y = rnd(0, H), r = rnd(.15, .45) * Math.min(W, H), g = ctx.createRadialGradient(x, y, 0, x, y, r), c = pickOf(R, cols).rgb;
+    g.addColorStop(0, `rgba(${c},${rnd(.05, .12)})`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  const forget = () => { for (const c of cols) { c.used = 0; delete zones[c.i] } };
+  if (cfg.haze > .3 && cfg.colorAmount) {
+    // One manner per painting: real marks rinsed almost away, or pale sweeps of a wide brush or a bone-dry roller
+    const manner = pickOf(rp, ['marks', 'brush', 'roller']), dry = manner === 'roller';
+    for (let area = 0; area < cfg.haze * .5 * inner; yield) {
+      if (manner === 'marks') { area += dab(pickOf(R, cols), LAYERS[R() * 2 | 0]); continue }
+      const w = rnd(110, 220) * S, len = rnd(300, 800) * S, [x, y] = spot(w * .3, [], 0), pts = x == null ? [] : flow(x, y, len, w * .3, dry), ph = pts.length > 2 && lagged(pts, .45);
+      if (ph) ribbon(pts, w, (p, t, i) => [-Math.sin(ph[i]) * w * .5, Math.cos(ph[i]) * w * .5], pickOf(R, cols).rgb, { alpha: dry ? .85 : .6, load: dry ? .05 : .3, cap: dry ? 250 : 500, rag: 1 });
+      area += w * len;
     }
+    if (manner === 'marks') washOff(lerp(.9, .72, cfg.haze)); forget();
+  }
+  // Intermediate layers: the whole colour pass can be painted several times with a veil between, so the painting
+  // builds up and is revealed little by little
+  for (let v = cfg.veils; v >= 0; v--) {
+    for (const layer of LAYERS) {
+      gc = new Float32Array(gw * gh);
+      const match = cols.filter(c => [...layer[0]].some(ch => c.roles.includes(ch))), pool = match.length ? match : cols;
+      for (let area = 0; area < layer[3] * cfg.colorAmount * painted * (v ? .6 : 1); yield) {
+        // The hue furthest below its share goes next, so the amounts stay in proportion
+        const tot = cols.reduce((s, c) => s + c.used, 1);
+        area += dab(pool.reduce((a, b) => b.used / tot - b.q / qsum + R() * .05 < a.used / tot - a.q / qsum ? b : a), layer);
+      }
+      // Depth: each finished layer is veiled a little, so it sits behind the next; a wash can rinse the body layer in patches
+      if (cfg.colorAmount && 'ub'.includes(layer[0])) { if (cfg.depth) washOff(cfg.depth * .25); if (cfg.wash && layer[0] === 'b') washOff(cfg.wash, true) }
+    }
+    if (v && cfg.colorAmount) { washOff(.5); forget() }
   }
   if (cfg.colorAmount) for (const c of cols) {
     const layer = LAYERS.find(l => l[0] !== 'u' && [...l[0]].some(ch => c.roles.includes(ch))) || LAYERS[1];
-    for (let t = 0; t < 40 && missing(c.i).length > 2; t++, yield) dab(c, layer, pickOf(R, missing(c.i)));
+    for (let t = 0; t < 40 && short(c.i); t++, yield) dab(c, layer, pickOf(R, missing(c.i)));
   }
-  // Writing at up to three scales: broad marks, a medium hand that fills the empty ground, a thin scribble
-  const scripts = [0, 1, 2].slice(0, cfg.scripts).map(k => [k, ink]); if (cfg.accent === 'on') scripts.push([2, odd]);
-  for (const [j, [k, c]] of scripts.entries()) {
-    gc = new Float32Array(gw * gh);
-    const scale = [1, .42, .13][k], sp = Math.min(1, Math.max(0, cfg.speed + (k ? rp() * .5 - .25 : 0))), te = Math.min(1, Math.max(0, cfg.tension + (k ? rp() * .5 - .25 : 0)));
-    const L = { c, w: Math.max(3, cfg.weight * scale) * S, contrast: cfg.contrast * (k === 2 ? .3 : 1),
-      seg: [lerp(22, 70, sp), lerp(60, 260, sp)].map((v, i) => Math.max(v * (.45 + .55 * scale), cfg.weight * scale * (1.5 + 2 * i))), n: [[2, 5], [4, 8], [10, 26]][k],
-      turns: [.2, .5, .9].map((a, i) => lerp(a, [.9, 1.5, 2.2][i], te)), alt: lerp(.2, .8, te), curl: lerp(1, .1, te), arc: lerp(2.4, .5, te),
-      stiff: lerp(.02, .15, te), damp: lerp(.1, .7, te), avoid: 1 + 2 * te, load: lerp(1, .5, sp), marker: rp() < .3 && cfg.weight * scale < 12, flick: sp > .35, wobble: (1 - sp) * 4 * S, reach: 0,
-      near: j ? (rp() < .5 ? [99 + j] : []) : cols.filter(c => c.roles.includes('b')).map(c => c.i), fill: k === 1 ? 2 : 0 };
-    // Each hand repeats one segment length and one glyph size, which gives the writing its rhythm
-    const unit = lerp(L.seg[0], L.seg[1], rp()), count = Math.round(lerp(L.n[0], L.n[1], rp()));
-    L.seg = [unit * .9, unit * 1.1]; L.n = [count, count + 1.99];
-    L.reach = lerp(.15, .6, sp) * L.seg[0] * S;
-    for (let area = 0, tries = 0; area < cfg.lineDensity * (cfg.colorAmount ? 1 : 2) * [1, .45, .16][k] * inner && tries < 2000; tries++) {
-      const [x, y] = spot(L.w, L.near, L.fill), pts = glyph(x, y, L, 17 + j);
-      if (pts.length < 4) continue;
-      write(pts, L); mark(pts, L.w, 100 + j); area += L.w * pts.length * st; yield;
+  // The bare ground takes on a breath of the paint nearest to it, so the background belongs to the painting
+  if (cfg.haze && cfg.colorAmount) {
+    const mk = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), t = mk(Math.max(2, W / 32 | 0), Math.max(2, H / 32 | 0)), big = mk(W, H), bx = big.getContext('2d');
+    t.getContext('2d').drawImage(ctx.canvas, 0, 0, t.width, t.height); bx.drawImage(t, 0, 0, W, H);
+    const b = bx.getImageData(0, 0, W, H).data, img = ctx.getImageData(0, 0, W, H), d = img.data, h = hx.getImageData(0, 0, W, H).data;
+    for (let i = 0; i < d.length; i += 4) { const a = cfg.haze * .6 * (1 - Math.min(1, h[i] / 40)); for (let c = 0; c < 3; c++) d[i + c] += (b[i + c] - d[i + c]) * a }
+    ctx.putImageData(img, 0, 0); big.width = t.width = 0;
+  }
+  // Pseudo-calligraphy: characters of a few brush strokes in a square cell, in columns from right to left
+  const columns = function* (L, j) {
+    const u = Math.max(L.w * 5, 60 * S), K = { ...L, reach: u * .25, stiff: L.stiff * .6 };
+    for (let x = W - M - u; x > M; x -= u * 1.8) for (let y = M + rnd(0, u); y < H - M - u; y += u * rnd(.9, 1.7)) {
+      // A character is a few strokes in a tilted cell; most are run together into one cursive movement
+      const cx = x + (noise(y * f * 3, x) - .5) * u * 1.2, tilt = rnd(-.35, .35), size = u * rnd(.6, 1.3), joined = R() < .6, parts = [];
+      for (let n = 1 + R() * 4 | 0; n-- > 0;) {
+        const sx = rnd(.5, 1), sy = rnd(.5, 1), ox = rnd(0, 1 - sx), oy = rnd(0, 1 - sy);
+        parts.push(pickOf(R, STROKES).map(([a, b]) => {
+          const p = (ox + a * sx + rnd(-.1, .1) - .5) * size, q = (oy + b * sy + rnd(-.1, .1) - .5) * size;
+          return [cx + u / 2 + p * Math.cos(tilt) - q * Math.sin(tilt), y + u / 2 + p * Math.sin(tilt) + q * Math.cos(tilt)];
+        }));
+      }
+      for (const c of joined ? [parts.flat()] : parts) {
+        const pts = hand(c, K);
+        if (pts.length > 3) { write(pts, K); mark(pts, K.w, 100 + j); yield }
+      }
     }
-    for (let t = 0; t < 40 && missing(100 + j).length > 2; t++, yield) {
-      const [x, y] = spot(L.w, L.near, L.fill, pickOf(R, missing(100 + j))), pts = glyph(x, y, L, 17 + j);
+  };
+  // Writing at up to three scales: broad marks, a medium hand that fills the empty ground, a thin scribble.
+  // Scale varies completely: a hand can be hair-thin, or so large that its line leaves the canvas (the one mark
+  // allowed past the margin). That is rare, and then such lines cross the edges from many places, not one.
+  // A hand is defined once and keeps its motif, size and speed through the whole painting
+  // One colour, one tool: each scale of writing has its own tone, the ink leaning towards a hue of the scheme
+  const tone = k => k && cols.length ? '#' + hex(ink).map((v, i) => (lerp(v, cols[(k - 1) % cols.length].rgb[i], .55) | 256).toString(16).slice(1)).join('') : ink;
+  const scripts = [0, 1, 2].slice(0, cfg.scripts).map(k => [k, tone(k)]); if (cfg.accent === 'on') scripts.push([2, odd]);
+  // Scraped lines: the thin hand scratches through the paint down to the ground before the ink goes on
+  if (cfg.scratch) scripts.unshift([2, ground, true]);
+  const hands = scripts.map(([k, c, scratch], j) => {
+    const scale = [1, .42, .13][k], sp = Math.min(1, Math.max(0, cfg.speed + (k ? rp() * .5 - .25 : 0))), te = Math.min(1, Math.max(0, cfg.tension + (k ? rp() * .5 - .25 : 0)));
+    const weights = Object.entries({ dot: .2, zig: te, hook: te * .6, line: .4, arc: 1 - te, loop: (1 - te) * .7 }), total = weights.reduce((s, w) => s + w[1], 0);
+    const draw = () => { let r = rp() * total; return (weights.find(w => (r -= w[1]) <= 0) || weights[0])[0] };
+    const kinds = [draw(), ...(rp() < .5 ? [draw()] : [])], amp = lerp(.75, 1.3, rp()), zig = kinds.includes('zig');
+    const unit = lerp(...[lerp(22, 70, sp), lerp(60, 260, sp)].map((v, i) => Math.max(v * (.45 + .55 * scale), cfg.weight * scale * (1.5 + 2 * i))), rp());
+    return { k, c, scratch, free: cfg.weight * scale > 90 && rp() < .2, tremble: tremor(), w: Math.max(1.2, cfg.weight * scale) * S, contrast: cfg.contrast * (k === 2 ? .3 : 1), seg: [unit * .9, unit * 1.1],
+      motif: Array.from({ length: zig ? kinds.length : [1 + rp() * 2 | 0, 2 + rp() * 2 | 0, 2 + rp() * 3 | 0][k] }, (_, i) => PRIMS[kinds[i % kinds.length]]).flat()
+        .map(([turn, bend, len]) => ({ turn: turn * amp, bend: bend * (bend > 5 ? 1 : amp), len })),
+      reps: zig ? 1 + (rp() < .15) : [1, 1 + rp() * 2 | 0, 2 + rp() * 4 | 0][k], stiff: lerp(.02, .15, te), damp: lerp(.1, .7, te), load: lerp(1, .5, sp),
+      marker: rp() < .3 && cfg.weight * scale < 12 && !scratch, flick: sp > .35, wobble: (1 - sp) * 4 * S, reach: lerp(.15, .6, sp) * unit * .9 * S,
+      near: j ? (rp() < .5 ? [99 + j] : []) : cols.filter(c => c.roles.includes('b')).map(c => c.i), fill: k === 1 ? 2 : 0 };
+  });
+  // Ghost layers: the writing is done several times, with a veil of ground colour over each earlier pass
+  for (let pass = cfg.ghosts; pass-- > 0;) for (const [j, L] of hands.entries()) {
+    gc = new Float32Array(gw * gh); delete zones[100 + j];
+    const col = cfg.hand === 'columns' && !L.k, target = cfg.lineDensity * (pass ? .7 : 1) * (cfg.colorAmount ? 1 : 2) * [1, .45, .16][L.k] * painted * (L.scratch ? cfg.scratch * 6 : 1);
+    if (col) yield* columns(L, j);
+    for (let area = 0, tries = 0; !col && area < target && tries < 2000; tries++) {
+      const [x, y] = spot(L.free ? 1 : L.w, L.near, L.fill), far = x == null ? 1 : inward(x, y), g = { ...L, w: L.w * lerp(1, .4 + 1.2 * along(x, y), cfg.crescendo) * lerp(.7, 1, far), seg: L.seg.map(v => v * lerp(.4, 1, far)) }, pts = x == null ? [] : glyph(x, y, g, 17 + j);
+      if (pts.length < 4) continue;
+      write(pts, g); mark(pts, g.w, 100 + j); area += g.w * pts.length * st; yield;
+    }
+    for (let t = 0; !col && !pass && !L.scratch && t < 40 && short(100 + j); t++, yield) {
+      const [x, y] = spot(L.w, L.near, L.fill, pickOf(R, missing(100 + j))), pts = x == null ? [] : glyph(x, y, L, 17 + j);
       if (pts.length >= 4) { write(pts, L); mark(pts, L.w, 100 + j) }
     }
+    if (pass && j === hands.length - 1) washOff(.5);
   }
-  const tile = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), tc = tile.getContext('2d');
-  for (let i = 0; i < 5000; i++) { tc.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '255,255,255'},${R() * .12})`; tc.fillRect(R() * 128, R() * 128, 1.5, 1.5) }
-  ctx.fillStyle = ctx.createPattern(tile, 'repeat'); ctx.fillRect(0, 0, W, H);
+  // Squint test: where too much has gathered, the area is quietened by painting over it with the ground colour
+  if (cfg.cover) {
+    const sq = Object.assign(document.createElement('canvas'), { width: gw, height: gh }), sx = sq.getContext('2d');
+    sx.drawImage(ctx.canvas, 0, 0, gw, gh);
+    const px = sx.getImageData(0, 0, gw, gh).data, busy = Array.from({ length: gw * gh }, (_, i) => [i, Math.abs(px[i * 4] - groundRgb[0]) + Math.abs(px[i * 4 + 1] - groundRgb[1]) + Math.abs(px[i * 4 + 2] - groundRgb[2])]);
+    const mean = busy.reduce((a, b) => a + b[1], 0) / busy.length; sq.width = 0;
+    for (const [i, v] of busy.sort((a, b) => b[1] - a[1]).slice(0, 14 * cfg.cover | 0)) {
+      if (v < mean * 2) break;
+      const w = rnd(50, 110) * S, pts = flow((i % gw + R()) * cs, ((i / gw | 0) + R()) * cs, rnd(120, 320) * S, w, false), ph = pts.length > 2 && lagged(pts, .45);
+      if (ph) ribbon(pts, w, (p, t, k) => [-Math.sin(ph[k]) * w * .5, Math.cos(ph[k]) * w * .5], groundRgb, { alpha: .8, load: .55, rag: 1 });
+      yield;
+    }
+  }
+  // Light from the top left: slopes facing it brighten, the others fall into shadow; canvas weave and grain on top
+  const img = ctx.getImageData(0, 0, W, H), d = img.data, h = hx.getImageData(0, 0, W, H).data, o = (W + 1) * 4;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = (y * W + x) * 4, l = (h[i + o] - h[i - o]) * .08 + ((x >> 1 ^ y >> 1) & 1 ? 2 : -2) + (R() - .5) * 8;
+    d[i] += l; d[i + 1] += l; d[i + 2] += l;
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
-let run = 0, seed, cfg;
+let run = 0, seed, cfg, job;
 function render() {
   const id = ++run, it = paint(cfg, seed);
+  job?.return(); job = it;
   meta.textContent = `seed ${seed}`;
   history.replaceState(null, '', `?seed=${seed}${fast ? '&fast' : ''}`);
   const tick = () => {
     if (id !== run) return;
     const t = performance.now(); let r;
     do r = it.next(); while (!r.done && (fast || performance.now() - t < 10));
+    document.querySelector('main').classList.toggle('busy', !r.done);
     if (!r.done) requestAnimationFrame(tick);
   };
   tick();
 }
-function vary(s = Math.random() * 1e9 | 0) {
-  seed = s; cfg = { ...varied(seed), ...(cfg && { aspect: cfg.aspect }) };
+const dice = () => Math.random() * 1e9 | 0;
+// Write the settings into the panel (which rounds them to its steps) and paint
+function show() {
   for (const [key] of CONTROLS) if (key in cfg) {
     const el = document.getElementById(key); el.value = cfg[key]; cfg[key] = el.type === 'range' ? +el.value : el.value; el.previousElementSibling.textContent = el.type === 'range' ? (SHOW[key] || String)(el.value) : '';
   }
   render();
 }
+// The format (aspect ratio and size) is the painter's choice and survives every kind of variation
+function vary(s = dice(), settings = s) { seed = s; cfg = { ...varied(settings), megapixels: +params.get('mp') || 2, ...(cfg && { aspect: cfg.aspect, megapixels: cfg.megapixels }) }; show() }
 for (const [key, label, a, b, step] of CONTROLS) {
   if (!label) { controls.insertAdjacentHTML('beforeend', `<h2>${key}</h2>`); continue }
   const field = Array.isArray(a) ? `<span></span><select id="${key}">${a.map(o => `<option>${o}</option>`).join('')}</select>`
@@ -351,12 +564,32 @@ controls.oninput = e => {
   render();
 };
 varyBtn.onclick = () => vary();
-seedBtn.onclick = () => { seed = Math.random() * 1e9 | 0; render() };
-saveBtn.onclick = () => Object.assign(document.createElement('a'), { href: cv.toDataURL(), download: `painting-${seed}.png` }).click();
+restyleBtn.onclick = () => vary(seed, dice());
+nudgeBtn.onclick = () => {
+  for (const [key, label, a, b] of CONTROLS) if (label && !Array.isArray(a) && key !== 'aspect' && !(key in RARE && cfg[key] === RARE[key])) cfg[key] = Math.min(b, Math.max(a, cfg[key] + (Math.random() - .5) * .16 * (b - a)));
+  show();
+};
+// Vary one: a single control, picked at random, jumps to a new value; everything else and the seed stay
+oneBtn.onclick = () => {
+  const pool = CONTROLS.filter(c => c[1] && c[0] !== 'aspect' && c[0] !== 'megapixels'), [key, label, a, b, step] = pool[Math.random() * pool.length | 0], el = document.getElementById(key);
+  el.value = Array.isArray(a) ? a[Math.random() * a.length | 0] : a + Math.round(Math.random() * (b - a) / step) * step;
+  el.dispatchEvent(new Event('input', { bubbles: true })); meta.textContent += ` · ${label} ${el.value}`;
+};
+settingsBtn.onclick = () => settingsBtn.setAttribute('aria-expanded', document.querySelector('aside').classList.toggle('open'));
+seedBtn.onclick = () => { seed = dice(); render() };
+// Saving writes exactly what is on screen; the Megapixels control sets how large that is
+saveBtn.onclick = () => cv.toBlob(blob => {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement('a'), { href: url, download: `painting-${seed}.png` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 onkeydown = e => {
   if (e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); seedBtn.onclick() }
   if (e.code === 'KeyV') vary();
+  if (e.code === 'KeyO') oneBtn.onclick();
+  if (e.code === 'KeyN') nudgeBtn.onclick();
+  if (e.code === 'KeyR') restyleBtn.onclick();
 };
 vary(params.has('seed') ? +params.get('seed') : undefined);
 </script>
