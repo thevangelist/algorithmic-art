@@ -1,8 +1,8 @@
-# Painting generator
+# Algorithmic art
 
 A single-page sketcher for abstract paintings: layered colour fields with asemic writing on top.
 
-Live: https://thevangelist.github.io/painting-generator/
+Live: https://thevangelist.github.io/algorithmic-art/
 
 ## How it works
 
