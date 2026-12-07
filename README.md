@@ -1,6 +1,6 @@
 # Algorithmic art
 
-![A wide generated painting: black zigzag strokes and pale writing over orange on a coral ground](hero.jpg)
+![Ten generated paintings in different formats, palettes and hands](hero.jpg)
 
 A generator for paintings in one painter's style: abstract expressionism and informalism with asemic,
 calligraphic writing. All-over composition, layered colour, and a line that carries the hand.
