@@ -56,7 +56,7 @@ const CONTROLS = [
   ['Composition'], ['direction', 'Flow direction °', 0, 180, 1], ['turbulence', 'Turbulence', 0, 2.5, .05], ['clustering', 'Masses and rests', 0, 1, .05],
   ['haze', 'Faint background', 0, 1, .05], ['depth', 'Depth between layers', 0, 1, .05], ['veils', 'Intermediate layers', 0, 3, 1],
   ['Colour'], ['colorAmount', 'Amount', 0, 1.5, .05], ['hues', 'Hues', 1, 7, 1], ['accent', 'Odd accent colour', ['off', 'on']], ['dabSize', 'Dab size', .4, 2, .05], ['dabLength', 'Dab length', .3, 1.6, .05],
-  ['Tools'], ['tools', 'Tools in the kit', 1, 7, 1], ['paintLoad', 'Paint load', .2, 1, .05], ['wetness', 'Dry – wet', 0, 1, .05],
+  ['Tools'], ['tools', 'Tools in the kit', 1, 7, 1], ['variety', 'Mark variety', 0, 1, .05], ['paintLoad', 'Paint load', .2, 1, .05], ['wetness', 'Dry – wet', 0, 1, .05],
   ['Line'], ['hand', 'Writing', ['free', 'columns']], ['scripts', 'Scales', 1, 3, 1], ['weight', 'Weight', 2, 160, 1], ['contrast', 'Thick–thin contrast', 0, 1, .05],
   ['speed', 'Speed', 0, 1, .05], ['tension', 'Tension', 0, 1, .05], ['lineDensity', 'Density', .03, .3, .01],
   ['Variations'], ['twoTone', 'Two-colour brush', 0, 1, .05], ['groups', 'Groups', 0, 6, 1],
@@ -96,7 +96,7 @@ const PROFILES = [t => Math.min(1, .4 + t * 5) * Math.min(1, (1 - t) * 3) ** .5,
 
 const ctx = cv.getContext('2d', { willReadFrequently: true }), relief = document.createElement('canvas'), squint = document.createElement('canvas'), params = new URLSearchParams(location.search), fast = params.has('fast');
 const mulberry = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
-const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), toHex = rgb => '#' + rgb.map(v => (v | 256).toString(16).slice(1)).join('');
 const lerp = (a, b, t) => a + (b - a) * t;
 const pickOf = (r, list) => list[r() * list.length | 0];
 
@@ -114,10 +114,30 @@ function palette(r, n) {
     const direct = partners(a => a === chosen[0]), next = direct.length ? direct : partners(has);
     if (!next.length) break; chosen.push(pickOf(r, next));
   }
-  const [ground, ink] = pickOf(r, GROUNDS.filter(g => g[2].split(' ').includes(chosen[0])));
+  let [ground, ink] = pickOf(r, GROUNDS.filter(g => g[2].split(' ').includes(chosen[0])));
   const odd = pickOf(r, ODD.filter(c => c !== ink && !chosen.some(name => HUES[name][0] === c)));
-  return { ground, ink, odd, cols: chosen.map((name, i) => ({ i, hex: HUES[name][0], rgb: hex(HUES[name][0]), roles: HUES[name][1], q: .8 + r() * 2.4, used: 0,
-    near: chosen.flatMap((o, j) => PAIRS.some(([a, b]) => (a === name && b === o) || (b === name && a === o)) ? [j] : []) })) };
+  const cols = chosen.map((name, i) => ({ i, rgb: hex(HUES[name][0]), roles: HUES[name][1], q: .8 + r() * 2.4, used: 0,
+    near: chosen.flatMap((o, j) => PAIRS.some(([a, b]) => (a === name && b === o) || (b === name && a === o)) ? [j] : []) }));
+  // Hues are tied together by mixing: every hue takes a little of another colour of the painting, and now and then
+  // a hue is not a new paint at all but an earlier one with some of the newcomer stirred in
+  const mix = (a, b, t) => a.map((v, k) => Math.round(lerp(v, b[k], t)));
+  // Or the painter tires of the scheme, takes a quite different colour (it may clash) and mixes the next one to
+  // three hues out of that
+  let head = 0, left = 0;
+  for (const c of cols) {
+    const fresh = c.i && r() < .2, j = left ? head : r() * c.i | 0, pure = c.rgb;
+    if (fresh) { c.rgb = hex(pickOf(r, [...ODD, ...names.map(n => HUES[n][0])])); head = c.i; left = 1 + r() * 3 | 0 }
+    else if (c.i && (left || r() < .3)) { c.rgb = mix(cols[j].rgb, pure, lerp(.2, .45, r())); c.roles = cols[j].roles; if (!c.near.includes(j)) c.near.unshift(j); left && left-- }
+    c.rgb = mix(c.rgb, pickOf(r, [hex(ground), hex(ink), [255, 255, 255], ...cols.filter(o => o !== c).map(o => o.rgb)]), r() * .18);
+    c.hex = toHex(c.rgb);
+  }
+  // Now and then the canvas itself is coloured: the ground takes a good part of some colour, and the ink is
+  // chosen light or dark against it
+  if (r() < .3) {
+    const g = mix(hex(ground), hex(pickOf(r, [...ODD, ...names.map(n => HUES[n][0])])), lerp(.3, .8, r())), lum = g[0] * .3 + g[1] * .6 + g[2] * .1;
+    ground = toHex(g); ink = lum < 120 ? '#f2efe6' : lum < 190 ? '#1a1612' : ink;
+  }
+  return { ground, ink, odd, cols };
 }
 
 function* paint(cfg, seed) {
@@ -133,11 +153,12 @@ function* paint(cfg, seed) {
   // Each hue keeps one form language through the whole painting (tool, size, shape, how the brush is held, paint load)
   // and one magnet: an earlier hue it is always laid beside
   const tremor = () => rp() < .4 && { wl: lerp(5, 90, rp() ** 2), dir: (cfg.tremorDir + (rp() < .5 ? 0 : rp() * 180)) * Math.PI / 180, amp: lerp(.3, 1.4, rp()), lift: rp() < .35 };
+  const tempos = cols.map((_, i) => i).sort(() => rp() - .5);
   for (const c of cols) {
     // Tempo: a fast hue makes long, thin, dry strokes that end in a point; a slow one short, fat, loaded ones that stop
-    const tempo = rp();
+    const tempo = lerp(rp(), (tempos[c.i] + rp()) / cols.length, cfg.variety), fits = kit.filter(t => [...c.roles].some(ch => TOOLS[t].includes(ch))), unused = fits.filter(t => !cols.some(o => o.tool === t));
     Object.assign(c, { magnet: c.near.filter(j => j < c.i).slice(0, 1), tempo, marks: [], joint: pickOf(rp, JOINTS),
-      tool: rp() < .5 ? 'brush' : pickOf(rp, kit.filter(t => [...c.roles].some(ch => TOOLS[t].includes(ch)))),
+      tool: rp() < .5 * (1 - cfg.variety) ? 'brush' : pickOf(rp, unused.length ? unused : fits),
       size: lerp(1.4, .7, tempo), length: lerp(.5, 1.6, tempo), unit: rp(), prof: PROFILES[tempo > .5 ? 2 : rp() * 2 | 0], hold: rp() < .3 ? rp() * Math.PI : null,
       side: lerp(1, .45, tempo), load: lerp(.2, -.25, tempo), wet: Math.min(1, Math.max(0, cfg.wetness + rp() * .7 - .35)),
       tremble: tremor(), stop: tempo < .4, hook: rp() < .35 ? (rp() < .5 ? 1 : -1) * lerp(.8, 2, rp()) : 0 });
@@ -379,10 +400,12 @@ function* paint(cfg, seed) {
     return edge(x, y) > w / 2 ? [x, y] : undefined;
   };
   const dab = (c, [roles, wr, lr, , al0], zone) => {
+    // Within a hue the theme stays, but no two marks are alike: size, length, bend, load and brush angle all move
+    const v = cfg.variety, vary = k => 2 ** (rnd(-k, k) * v);
     const thin = rgb => rgb.map((v, k) => lerp(v, groundRgb[k], c.wet * .35)), knife = c.tool === 'knife', flat = knife || c.tool === 'roller';
-    const w = rnd(...wr) * S * cfg.dabSize * c.size * (knife ? 1.3 : flat ? 2 : 1), len = lerp(lr[0], lr[1], c.unit) * rnd(.9, 1.1) * (R() < .25 ? .5 : 1) * S * cfg.dabLength * c.length * (knife ? .6 : 1);
-    const load = Math.min(1, Math.max(.15, cfg.paintLoad + c.load + rnd(-.1, .1))) * (roles === 'l' ? .6 : 1);
-    const [x, y] = !zone && joint(c, w) || spot(w, c.magnet, 0, zone), far = x == null ? 1 : inward(x, y), pts = x == null ? [] : shake(flow(x, y, len * lerp(.35, 1, far), w, flat, c.hook), w, c.tremble), partner = cols[c.magnet[0] ?? c.near[0]];
+    const w = rnd(...wr) * vary(.9) * S * cfg.dabSize * c.size * (knife ? 1.3 : flat ? 2 : 1), len = lerp(lr[0], lr[1], c.unit) * rnd(.9, 1.1) * vary(1.2) * (R() < .25 ? .5 : 1) * S * cfg.dabLength * c.length * (knife ? .6 : 1);
+    const load = Math.min(1, Math.max(.15, cfg.paintLoad + c.load + rnd(-.1, .1) * (1 + 3 * v))) * (roles === 'l' ? .6 : 1);
+    const [x, y] = !zone && joint(c, w) || spot(w, c.magnet, 0, zone), far = x == null ? 1 : inward(x, y), pts = x == null ? [] : shake(flow(x, y, len * lerp(.35, 1, far), w, flat, c.hook * lerp(1, rnd(-.6, 1.8), v)), w, c.tremble), partner = cols[c.magnet[0] ?? c.near[0]];
     const al = al0 * lerp(.45, 1, far); c.used += w * len; if (pts.length < 3) return w * len;
     if (c.tool === 'paper') paper(pts, w, c.rgb, al);
     else if (c.tool === 'wad') wad(pts, w, c.rgb, al, load);
@@ -392,8 +415,8 @@ function* paint(cfg, seed) {
       ctx.strokeStyle = `rgb(${c.rgb})`; ctx.lineWidth = hx.lineWidth = rnd(5, 9) * S; ctx.lineCap = ctx.lineJoin = hx.lineCap = 'round'; ctx.stroke(path); thick(path, 1, true);
     } else {
       // A brush is held flat or edge-on, and sometimes at a fixed angle whatever the direction of travel; a knife drags two colours flat
-      const ph = lagged(pts, .45);
-      ribbon(pts, w, (p, t, i) => { const a = c.hold ?? ph[i], k = w * (flat ? 1 : c.side * c.prof(c.stop ? Math.min(t, .5) : t)); return [-Math.sin(a) * k, Math.cos(a) * k] }, thin(c.rgb),
+      const ph = lagged(pts, .45), tilt = rnd(-.5, .5) * v, side = c.side * vary(.5);
+      ribbon(pts, w, (p, t, i) => { const a = (c.hold ?? ph[i]) + tilt, k = w * (flat ? 1 : side * c.prof(c.stop ? Math.min(t, .5) : t)); return [-Math.sin(a) * k, Math.cos(a) * k] }, thin(c.rgb),
         { rgb2: partner && (knife || R() < cfg.twoTone) ? thin(partner.rgb) : null, wet: c.wet, smear: lerp(.1, .8, c.wet), alpha: al, load: knife ? 1 : load,
           cap: flat ? 500 : 900, rag: flat ? .2 : 1, strips: knife ? 4 : 0, ridge: knife });
       if (R() < cfg.runs * c.wet) drip(pts, thin(c.rgb), c.wet);
@@ -548,7 +571,7 @@ function show() {
   render();
 }
 // The format (aspect ratio and size) is the painter's choice and survives every kind of variation
-function vary(s = dice(), settings = s) { seed = s; cfg = { ...varied(settings), megapixels: +params.get('mp') || 2, ...(cfg && { aspect: cfg.aspect, megapixels: cfg.megapixels }) }; show() }
+function vary(s = dice(), settings = s) { seed = s; cfg = { ...varied(settings), megapixels: +params.get('mp') || 2, aspect: 0, ...(cfg && { aspect: cfg.aspect, megapixels: cfg.megapixels }) }; show() }
 for (const [key, label, a, b, step] of CONTROLS) {
   if (!label) { controls.insertAdjacentHTML('beforeend', `<h2>${key}</h2>`); continue }
   const field = Array.isArray(a) ? `<span></span><select id="${key}">${a.map(o => `<option>${o}</option>`).join('')}</select>`
