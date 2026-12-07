@@ -2,10 +2,12 @@
 
 ![Ten generated paintings in different formats, palettes and hands](hero.jpg)
 
-A generator for paintings in one painter's style: abstract expressionism and informalism with asemic,
-calligraphic writing. All-over composition, layered colour, and a line that carries the hand.
+One painter's style, written down as rules a browser can follow. Abstract expressionism and informalism with
+asemic, calligraphic writing. All-over composition, layered colour, one hand per line.
 
-Live: https://thevangelist.github.io/algorithmic-art/
+Every painting is new. Nothing is drawn from a library of images.
+
+**Paint one: https://thevangelist.github.io/algorithmic-art/**
 
 ## The style, as rules
 
@@ -27,10 +29,11 @@ Live: https://thevangelist.github.io/algorithmic-art/
 
 ## How it was made
 
-The painter described the style from photographs of finished paintings and corrected the output round by round.
-The code was written with Claude Code in that conversation. It is one HTML file of plain JavaScript on the
-Canvas 2D and Web Audio APIs, with no build step and no dependencies. Instrument samples for the music are
-fetched from two public sample collections on first play.
+The painter described the style from photographs of finished paintings, then corrected the output round by round.
+The code was written with Claude Code in that conversation.
+
+It is one HTML file of plain JavaScript on the Canvas 2D and Web Audio APIs. No build step, no dependencies.
+Instrument samples for the music are fetched from two public sample collections on first play.
 
 ## Run
 
